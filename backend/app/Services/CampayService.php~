@@ -1,0 +1,61 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\Http;
+
+class CampayService
+{
+    protected $baseUrl;
+    protected $username;
+    protected $password;
+    protected $token;
+
+    public function __construct()
+    {
+        $this->baseUrl = env('CAMPAY_BASE_URL', 'https://demo.campay.net/api');
+        $this->username = env('CAMPAY_USERNAME');
+        $this->password = env('CAMPAY_PASSWORD');
+    }
+
+    public function getToken()
+    {
+        if ($this->token) return $this->token;
+
+        // Note: withoutVerifying() bypasses local SSL issues on Windows
+        $response = Http::withoutVerifying()->post("{$this->baseUrl}/token/", [
+            'username' => $this->username,
+            'password' => $this->password
+        ]);
+
+        if (!$response->successful()) {
+            throw new \Exception('Campay Token Error: ' . $response->body());
+        }
+
+        return $this->token = $response->json()['token'];
+    }
+
+    public function collect(array $data)
+    {
+        $token = $this->getToken();
+
+        // Send the request
+        $response = Http::withoutVerifying()
+            ->withToken($token)
+            ->post("{$this->baseUrl}/collect/", $data);
+
+        // If the request is NOT a 2xx success code, throw a detailed exception
+        if (!$response->successful()) {
+            throw new \Exception('Campay Collect Error (Status ' . $response->status() . '): ' . $response->body());
+        }
+
+        $json = $response->json();
+
+        // If Campay returns 200 OK but doesn't include the reference, throw an error
+        if (!isset($json['reference'])) {
+            throw new \Exception('Campay did not return a reference. Response: ' . json_encode($json));
+        }
+
+        return $json;
+    }
+}
